@@ -1,0 +1,20 @@
+spec_version: v1
+kind: connection
+app_id: service-now
+environments:
+  draft:
+    kind: basic
+    type: team
+    server_url: ${SERVICENOW_URL}
+    custom_config_entries:
+      timeout: "30"
+      retry_count: "3"
+  live:
+    kind: basic
+    type: team
+    server_url: ${SERVICENOW_URL}
+    custom_config_entries:
+      timeout: "30"
+      retry_count: "3"
+
+# Made with Bob

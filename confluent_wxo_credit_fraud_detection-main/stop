@@ -1,0 +1,31 @@
+#!/bin/bash
+
+# stop - Stop all locally running demo services started by ./start
+
+set -e
+
+# Color codes
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+NC='\033[0m' # No Color
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS_DIR="$SCRIPT_DIR/scripts"
+
+echo ""
+echo -e "${CYAN}=========================================="
+echo "  Credit Fraud Detection Demo"
+echo "  Stop Running Services"
+echo "==========================================${NC}"
+echo ""
+
+echo "Stopping Fraud API server..."
+bash "$SCRIPTS_DIR/stop_server.sh"
+echo ""
+
+echo "Stopping Confluent ingestor UI..."
+bash "$SCRIPTS_DIR/stop_confluent_ingestor.sh"
+echo ""
+
+echo -e "${GREEN}✅ Demo services stopped${NC}"
+echo ""

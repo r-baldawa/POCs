@@ -1,0 +1,485 @@
+#!/bin/bash
+
+# start - One-command setup and launch for Credit Fraud Detection Demo
+# This script orchestrates existing setup scripts using credentials from .env file
+
+set -e
+
+# Color codes
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+NC='\033[0m' # No Color
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS_DIR="$SCRIPT_DIR/scripts"
+
+echo ""
+echo -e "${CYAN}=========================================="
+echo "  Credit Fraud Detection Demo"
+echo "  Complete Automated Setup"
+echo "==========================================${NC}"
+echo ""
+
+# Check if .env file exists
+if [ ! -f "$SCRIPTS_DIR/.env" ]; then
+    echo -e "${RED}❌ Error: scripts/.env file not found${NC}"
+    echo ""
+    echo "Please create scripts/.env with the following variables:"
+    echo "  GMAIL_USER=your-email@gmail.com"
+    echo "  GMAIL_APP_PASSWORD=\"xxxx xxxx xxxx xxxx\""
+    echo "  SERVICENOW_URL=https://dev12345.service-now.com"
+    echo "  SERVICENOW_USERNAME=admin"
+    echo "  SERVICENOW_PASSWORD=\"your-password\""
+    echo "  WXO_API_KEY=\"your-api-key\""
+    echo "  WXO_BASE_URL=\"https://your-instance.watsonx.ibm.com\""
+    echo ""
+    echo "See scripts/.env.example for a template"
+    exit 1
+fi
+
+# Load environment variables
+echo -e "${BLUE}📄 Loading environment variables from .env...${NC}"
+set -a
+source "$SCRIPTS_DIR/.env"
+set +a
+echo -e "${GREEN}✅ Environment variables loaded${NC}"
+echo ""
+
+# Validate required variables
+MISSING_VARS=()
+[ -z "${WXO_API_KEY:-}" ] && MISSING_VARS+=("WXO_API_KEY")
+[ -z "${WXO_BASE_URL:-}" ] && MISSING_VARS+=("WXO_BASE_URL")
+
+if [ ${#MISSING_VARS[@]} -gt 0 ]; then
+    echo -e "${RED}❌ Missing required environment variables:${NC}"
+    for var in "${MISSING_VARS[@]}"; do
+        echo "  - $var"
+    done
+    echo ""
+    echo "Please add these to scripts/.env"
+    exit 1
+fi
+
+echo -e "${CYAN}=========================================="
+echo "  Setup Plan"
+echo "==========================================${NC}"
+echo ""
+echo "This script will run:"
+echo "  1. setup_environment.sh - Install & configure watsonx Orchestrate"
+echo "  2. start_server.sh - Start Fraud API server with ngrok"
+echo "  3. setup_all.sh - Configure credentials, import tools & agents"
+echo ""
+echo "All credentials will be loaded from scripts/.env"
+echo ""
+read -p "Press Enter to continue or Ctrl+C to cancel..."
+echo ""
+
+# Export environment variables for child scripts
+export WXO_API_KEY
+export WXO_BASE_URL
+export GMAIL_USER
+export GMAIL_APP_PASSWORD
+export SERVICENOW_URL
+export SERVICENOW_USERNAME
+export SERVICENOW_PASSWORD
+export AUTO_MODE=true  # Signal to scripts to run non-interactively
+
+# Step 1: Start Server FIRST (with auto-ngrok)
+echo -e "${CYAN}=========================================="
+echo "  Step 1/3: Starting Fraud API Server"
+echo "==========================================${NC}"
+echo ""
+
+# Create log directory
+mkdir -p "$SCRIPT_DIR/logs"
+SERVER_LOG="$SCRIPT_DIR/logs/server.log"
+
+# Start server with auto-ngrok, redirect output to log file
+if command -v ngrok &> /dev/null; then
+    echo "Starting server with ngrok (output logged to logs/server.log)..."
+    echo "y" | bash "$SCRIPTS_DIR/start_server.sh" > "$SERVER_LOG" 2>&1 &
+else
+    echo "Starting server (ngrok not available, output logged to logs/server.log)..."
+    bash "$SCRIPTS_DIR/start_server.sh" > "$SERVER_LOG" 2>&1 &
+fi
+
+# Wait for server to be ready
+echo "Waiting for server to start..."
+sleep 5
+
+# Check if server is running
+if curl -s http://localhost:8001/ > /dev/null 2>&1; then
+    echo -e "${GREEN}✅ Server is running${NC}"
+else
+    echo -e "${RED}❌ Server failed to start${NC}"
+    echo "Check logs/server.log for details"
+    exit 1
+fi
+
+# Re-load .env to get the updated FRAUD_API_URL from start_server.sh
+echo "Checking for ngrok URL..."
+sleep 2  # Give ngrok a moment to update .env
+if [ -f "$SCRIPTS_DIR/.env" ]; then
+    # Re-source the .env file to get updated FRAUD_API_URL
+    set -a
+    source "$SCRIPTS_DIR/.env"
+    set +a
+    
+    if [[ -n "${FRAUD_API_URL:-}" ]] && [[ "$FRAUD_API_URL" == https://* ]]; then
+        echo -e "${GREEN}✅ ngrok tunnel active: ${FRAUD_API_URL}${NC}"
+        export FRAUD_API_URL  # Make sure it's exported for child scripts
+    else
+        echo -e "${YELLOW}⚠️  Using localhost URL${NC}"
+        export FRAUD_API_URL="http://localhost:8001"
+    fi
+fi
+echo ""
+
+# Populate seed data if users/transactions files are missing or effectively empty
+USERS_FILE="$SCRIPT_DIR/transactions/users.json"
+TRANSACTIONS_FILE="$SCRIPT_DIR/transactions/transactions.json"
+LOGS_FILE="$SCRIPT_DIR/transactions/logs.json"
+POPULATE_SCRIPT="$SCRIPT_DIR/transactions/populate_data.py"
+
+needs_population=false
+
+if [ ! -f "$USERS_FILE" ] || [ ! -s "$USERS_FILE" ] || grep -q '^[[:space:]]*{}[[:space:]]*$' "$USERS_FILE"; then
+    needs_population=true
+fi
+
+if [ ! -f "$TRANSACTIONS_FILE" ] || [ ! -s "$TRANSACTIONS_FILE" ] || grep -q '^[[:space:]]*{}[[:space:]]*$' "$TRANSACTIONS_FILE"; then
+    needs_population=true
+fi
+
+# Always reset logs to an empty array on startup
+printf '[]\n' > "$LOGS_FILE"
+
+if [ "$needs_population" = true ]; then
+    echo -e "${CYAN}=========================================="
+    echo "  Data Check: Populating Seed Data"
+    echo "==========================================${NC}"
+    echo ""
+
+    if [ -f "$POPULATE_SCRIPT" ]; then
+        echo "users.json or transactions.json is empty. Running transactions/populate_data.py..."
+        PYTHON_CMD="python3"
+        command -v python3 &> /dev/null || PYTHON_CMD="python"
+        cd "$SCRIPT_DIR"
+        "$PYTHON_CMD" "$POPULATE_SCRIPT"
+        echo -e "${GREEN}✅ Seed data population complete${NC}"
+        echo ""
+    else
+        echo -e "${YELLOW}⚠️  populate_data.py not found, skipping seed data population${NC}"
+        echo ""
+    fi
+fi
+
+# Step 2: Setup watsonx Orchestrate Environment
+echo -e "${CYAN}=========================================="
+echo "  Step 2/3: Setting up watsonx Orchestrate"
+echo "==========================================${NC}"
+echo ""
+
+cd "$SCRIPTS_DIR"
+
+# Check if orchestrate CLI is installed
+if ! command -v orchestrate &> /dev/null; then
+    echo "Installing watsonx Orchestrate ADK..."
+    PIP_CMD="pip3"
+    command -v pip3 &> /dev/null || PIP_CMD="pip"
+    $PIP_CMD install -q ibm-watsonx-orchestrate
+    echo -e "${GREEN}✅ ADK installed${NC}"
+else
+    echo -e "${GREEN}✅ watsonx Orchestrate ADK already installed${NC}"
+fi
+
+# Setup environment non-interactively
+ENV_NAME="fraud-demo-env"
+
+# Check if an environment with the WXO_BASE_URL already exists
+echo "Checking for existing environment with URL: $WXO_BASE_URL"
+ENV_LIST=$(orchestrate env list 2>&1 || echo "")
+ENV_WITH_URL=$(echo "$ENV_LIST" | grep -F "$WXO_BASE_URL" || echo "")
+
+if [[ -n "$ENV_WITH_URL" ]]; then
+    echo -e "${GREEN}✅ Found existing environment with matching URL${NC}"
+    
+    # Check if it's already active
+    ACTIVE_ENV=$(echo "$ENV_LIST" | grep -i "active" || echo "")
+    if [[ -n "$ACTIVE_ENV" ]]; then
+        echo -e "${GREEN}✅ Environment is already active${NC}"
+    else
+        # Try to activate the existing environment by name
+        EXISTING_ENV_NAME=$(echo "$ENV_WITH_URL" | awk '{print $1}' | head -1)
+        if [[ -n "$EXISTING_ENV_NAME" ]]; then
+            echo "Activating existing environment: $EXISTING_ENV_NAME"
+            orchestrate env activate "$EXISTING_ENV_NAME" --api-key "$WXO_API_KEY"
+            echo -e "${GREEN}✅ Environment activated${NC}"
+        fi
+    fi
+else
+    echo -e "${YELLOW}⚠️  No environment found with URL: $WXO_BASE_URL${NC}"
+    echo ""
+    echo "Would you like to create a new environment automatically?"
+    echo "  Environment name: $ENV_NAME"
+    echo "  URL: $WXO_BASE_URL"
+    echo ""
+    read -p "Create environment? (y/n): " CREATE_ENV
+    echo ""
+    
+    if [[ "$CREATE_ENV" =~ ^[Yy]$ ]]; then
+        echo "Creating new environment '$ENV_NAME'..."
+        
+        # Add environment with API key using the correct command format
+        orchestrate env add -n "$ENV_NAME" -u "$WXO_BASE_URL"
+        orchestrate env activate "$ENV_NAME" --api-key "$WXO_API_KEY"
+        
+        echo -e "${GREEN}✅ Environment created and activated${NC}"
+    else
+        echo -e "${RED}❌ Environment creation cancelled${NC}"
+        echo "Please create an environment manually:"
+        echo "  orchestrate env add -n <environment-name> -u $WXO_BASE_URL"
+        echo "  orchestrate env activate <environment-name> --api-key <your-api-key>"
+        exit 1
+    fi
+fi
+echo ""
+
+# Step 3: Setup credentials, tools, and agents (but NOT Confluent ingestor yet)
+echo -e "${CYAN}=========================================="
+echo "  Step 3/5: Configuring Credentials & Importing Resources"
+echo "==========================================${NC}"
+echo ""
+
+cd "$SCRIPTS_DIR"
+
+echo "Setting up Fraud API connection..."
+bash "$SCRIPTS_DIR/setup_fraud_api.sh"
+echo ""
+
+echo "Setting up credentials..."
+bash "$SCRIPTS_DIR/setup_credentials.sh"
+echo ""
+
+echo "Importing tools..."
+bash "$SCRIPTS_DIR/import_tools.sh"
+echo ""
+
+echo "Importing agents..."
+bash "$SCRIPTS_DIR/import_agents.sh"
+echo ""
+
+# Step 4: Deploy transaction_research agent and get its ID
+echo -e "${CYAN}=========================================="
+echo "  Step 4/5: Deploying Transaction Research Agent"
+echo "==========================================${NC}"
+echo ""
+
+cd "$SCRIPT_DIR"
+
+echo "Deploying transaction_research_agent..."
+echo ""
+
+# Try to deploy, but don't fail if it's already deployed
+set +e  # Temporarily disable exit on error
+DEPLOY_OUTPUT=$(orchestrate agents deploy -n transaction_research_agent 2>&1)
+DEPLOY_EXIT_CODE=$?
+set -e  # Re-enable exit on error
+
+# Show deployment output
+echo "$DEPLOY_OUTPUT"
+echo ""
+
+if [ $DEPLOY_EXIT_CODE -eq 0 ]; then
+    echo -e "${GREEN}✅ Agent deployed successfully${NC}"
+elif echo "$DEPLOY_OUTPUT" | grep -qi "already deployed"; then
+    echo -e "${YELLOW}⚠️  Agent already deployed${NC}"
+else
+    echo -e "${YELLOW}⚠️  Deployment may have issues, continuing...${NC}"
+fi
+echo ""
+
+# Get agent ID from verbose JSON output
+echo "Getting agent ID from agents list..."
+echo ""
+
+AGENTS_VERBOSE_OUTPUT=$(orchestrate agents list --verbose 2>/dev/null)
+
+# Parse each native agent object independently, then select the one whose name
+# exactly matches transaction_research_agent and return that same object's id.
+AGENT_ID=$(printf '%s\n' "$AGENTS_VERBOSE_OUTPUT" | awk '
+    BEGIN {
+        in_native=0
+        in_object=0
+        depth=0
+        name=""
+        id=""
+    }
+    /"native"[[:space:]]*:/ {
+        in_native=1
+    }
+    in_native {
+        if (!in_object && /^[[:space:]]*\{[[:space:]]*$/) {
+            in_object=1
+            depth=1
+            name=""
+            id=""
+            next
+        }
+
+        if (in_object) {
+            if ($0 ~ /"id"[[:space:]]*:/ && id == "" &&
+                match($0, /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)) {
+                id=substr($0, RSTART, RLENGTH)
+            }
+
+            if ($0 ~ /"name"[[:space:]]*:[[:space:]]*"transaction_research_agent"/) {
+                name="transaction_research_agent"
+            }
+
+            opens=gsub(/\{/, "{")
+            closes=gsub(/\}/, "}")
+            depth += opens - closes
+
+            if (depth == 0) {
+                if (name == "transaction_research_agent" && id != "") {
+                    print id
+                    exit
+                }
+                in_object=0
+                name=""
+                id=""
+            }
+        }
+    }
+')
+
+if [ -z "$AGENT_ID" ]; then
+    echo -e "${YELLOW}⚠️  Could not automatically extract agent ID from verbose output${NC}"
+    echo ""
+    echo "Displaying verbose agents list..."
+    echo "$AGENTS_VERBOSE_OUTPUT"
+    echo ""
+    echo "Please find the transaction_research_agent native entry and copy its ID."
+    echo ""
+    echo -e "${CYAN}Tip: The ID is in the native object near:${NC}"
+    echo '  "name": "transaction_research_agent"'
+    echo ""
+    read -p "Enter the agent ID: " AGENT_ID
+    echo ""
+    
+    if [ -z "$AGENT_ID" ]; then
+        echo -e "${RED}❌ No agent ID provided${NC}"
+        echo "You can add it manually later to scripts/.env: FRAUD_BRAIN_AGENT_ID=your-agent-id"
+        echo ""
+    fi
+fi
+
+if [ -n "$AGENT_ID" ]; then
+    echo -e "${GREEN}✅ Successfully extracted agent ID${NC}"
+    echo ""
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo "  Transaction Research Agent ID (easy to copy):"
+    echo "  ${AGENT_ID}"
+    echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+    echo ""
+    
+    # Add or update FRAUD_BRAIN_AGENT_ID in .env
+    if grep -q "^FRAUD_BRAIN_AGENT_ID=" "$SCRIPTS_DIR/.env"; then
+        sed -i.bak "s|^FRAUD_BRAIN_AGENT_ID=.*|FRAUD_BRAIN_AGENT_ID=${AGENT_ID}|" "$SCRIPTS_DIR/.env"
+        rm -f "$SCRIPTS_DIR/.env.bak"
+    else
+        echo "FRAUD_BRAIN_AGENT_ID=${AGENT_ID}" >> "$SCRIPTS_DIR/.env"
+    fi
+    
+    # Export for current session
+    export FRAUD_BRAIN_AGENT_ID="$AGENT_ID"
+    echo -e "${GREEN}✅ FRAUD_BRAIN_AGENT_ID saved to .env${NC}"
+fi
+echo ""
+
+# Step 5: Start Confluent Ingestor (if Kafka credentials are available)
+echo -e "${CYAN}=========================================="
+echo "  Step 5/5: Starting Confluent Ingestor UI"
+echo "==========================================${NC}"
+echo ""
+
+# Re-load .env to get all variables including FRAUD_BRAIN_AGENT_ID
+set -a
+source "$SCRIPTS_DIR/.env"
+set +a
+
+# Check if Kafka credentials are available
+if [[ -n "${KAFKA_BOOTSTRAP_SERVERS:-}" ]] && [[ -n "${KAFKA_API_KEY:-}" ]] && [[ -n "${KAFKA_API_SECRET:-}" ]] && [[ -n "${FRAUD_NOTIFICATION_EMAIL:-}" ]]; then
+    echo "Kafka credentials found, starting Confluent ingestor..."
+    bash "$SCRIPTS_DIR/start_confluent_ingestor.sh"
+else
+    echo -e "${YELLOW}⚠️  Kafka credentials not complete in .env, skipping Confluent ingestor${NC}"
+    echo ""
+    echo "To start the Confluent ingestor later, add ALL of these to scripts/.env:"
+    echo "  KAFKA_BOOTSTRAP_SERVERS=your-bootstrap-servers"
+    echo "  KAFKA_API_KEY=your-api-key"
+    echo "  KAFKA_API_SECRET=your-api-secret"
+    echo "  FRAUD_NOTIFICATION_EMAIL=your-email@example.com"
+    echo ""
+    echo "Then run: cd scripts && ./start_confluent_ingestor.sh"
+fi
+
+echo ""
+echo -e "${CYAN}=========================================="
+echo "  ✅ Setup Complete!"
+echo "==========================================${NC}"
+echo ""
+echo -e "${GREEN}All components are now running:${NC}"
+echo ""
+echo "  🌐 Fraud API Server:"
+echo "     - Local: http://localhost:8001"
+echo "     - Docs: http://localhost:8001/docs"
+
+# Re-load .env one more time to ensure we have the latest values
+if [ -f "$SCRIPTS_DIR/.env" ]; then
+    set -a
+    source "$SCRIPTS_DIR/.env"
+    set +a
+fi
+
+# Show ngrok URL if available
+if [[ -n "${FRAUD_API_URL:-}" ]] && [[ "$FRAUD_API_URL" == https://* ]]; then
+    echo "     - Public: $FRAUD_API_URL"
+fi
+
+echo ""
+echo "  🔧 watsonx Orchestrate:"
+echo "     - Environment: Active"
+echo "     - Tools: Imported"
+echo "     - Agents: Imported & Deployed"
+echo "     - Connections: Configured"
+if [[ -n "${FRAUD_BRAIN_AGENT_ID:-}" ]]; then
+    echo "     - Transaction Research Agent ID: $FRAUD_BRAIN_AGENT_ID"
+fi
+
+# Show Confluent ingestor status
+if [[ -n "${KAFKA_BOOTSTRAP_SERVERS:-}" ]]; then
+    echo ""
+    echo "  📊 Confluent Ingestor UI:"
+    echo "     - URL: http://${FRAUD_INGEST_UI_HOST:-127.0.0.1}:${FRAUD_INGEST_UI_PORT:-8765}"
+    echo "     - Status: Running"
+fi
+
+echo ""
+echo -e "${BLUE}Quick Commands:${NC}"
+echo "  - List tools:   orchestrate tools list"
+echo "  - List agents:  orchestrate agents list"
+echo "  - Test API:     curl http://localhost:8001/"
+if [[ -n "${KAFKA_BOOTSTRAP_SERVERS:-}" ]]; then
+    echo "  - Ingest test:  Open http://${FRAUD_INGEST_UI_HOST:-127.0.0.1}:${FRAUD_INGEST_UI_PORT:-8765}"
+fi
+echo ""
+echo -e "${YELLOW}To stop the demo:${NC}"
+echo "  - Run: ./scripts/stop_server.sh"
+echo ""
+echo -e "${GREEN}Demo is ready! Servers will continue running in the background.${NC}"
+echo ""

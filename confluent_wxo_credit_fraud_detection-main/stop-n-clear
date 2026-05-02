@@ -1,0 +1,80 @@
+#!/bin/bash
+
+# stop-n-clear - Undeploy the agent, stop local services, and teardown imported resources
+
+set -e
+
+# Color codes
+YELLOW='\033[1;33m'
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+NC='\033[0m' # No Color
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS_DIR="$SCRIPT_DIR/scripts"
+USERS_FILE="$SCRIPT_DIR/transactions/users.json"
+TRANSACTIONS_FILE="$SCRIPT_DIR/transactions/transactions.json"
+LOGS_FILE="$SCRIPT_DIR/transactions/logs.json"
+ENV_FILE="$SCRIPTS_DIR/.env"
+
+echo ""
+echo -e "${CYAN}=========================================="
+echo "  Credit Fraud Detection Demo"
+echo "  Stop and Clear Resources"
+echo "==========================================${NC}"
+echo ""
+
+echo "Undeploying transaction_research_agent..."
+if command -v orchestrate > /dev/null 2>&1; then
+    set +e
+    UNDEPLOY_OUTPUT=$(orchestrate agents undeploy -n transaction_research_agent 2>&1)
+    UNDEPLOY_EXIT_CODE=$?
+    set -e
+
+    echo "$UNDEPLOY_OUTPUT"
+
+    if [ $UNDEPLOY_EXIT_CODE -eq 0 ]; then
+        echo -e "${GREEN}✅ Agent undeployed successfully${NC}"
+    else
+        echo -e "${YELLOW}⚠️  Agent undeploy returned a non-zero status; continuing${NC}"
+    fi
+else
+    echo -e "${YELLOW}⚠️  orchestrate CLI not found; skipping undeploy${NC}"
+fi
+echo ""
+
+echo "Stopping Fraud API server..."
+bash "$SCRIPTS_DIR/stop_server.sh"
+echo ""
+
+echo "Stopping Confluent ingestor UI..."
+bash "$SCRIPTS_DIR/stop_confluent_ingestor.sh"
+echo ""
+
+echo "Tearing down imported resources..."
+bash "$SCRIPTS_DIR/teardown_all.sh"
+echo ""
+
+echo "Clearing local transaction data..."
+printf '{}\n' > "$USERS_FILE"
+printf '{}\n' > "$TRANSACTIONS_FILE"
+printf '[]\n' > "$LOGS_FILE"
+echo -e "${GREEN}✅ Local users, transactions, and logs cleared${NC}"
+echo ""
+
+echo "Clearing FRAUD_BRAIN_AGENT_ID from scripts/.env..."
+if [ -f "$ENV_FILE" ]; then
+    if grep -q "^FRAUD_BRAIN_AGENT_ID=" "$ENV_FILE"; then
+        sed -i.bak '/^FRAUD_BRAIN_AGENT_ID=/d' "$ENV_FILE"
+        rm -f "$ENV_FILE.bak"
+        echo -e "${GREEN}✅ FRAUD_BRAIN_AGENT_ID removed from scripts/.env${NC}"
+    else
+        echo -e "${YELLOW}⚠️  FRAUD_BRAIN_AGENT_ID not present in scripts/.env${NC}"
+    fi
+else
+    echo -e "${YELLOW}⚠️  scripts/.env not found; skipping FRAUD_BRAIN_AGENT_ID cleanup${NC}"
+fi
+echo ""
+
+echo -e "${GREEN}✅ Demo resources stopped and cleared${NC}"
+echo ""

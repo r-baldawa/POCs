@@ -1,0 +1,143 @@
+{
+  "user_017": {
+    "user_id": "user_017",
+    "risk_tier": "normal",
+    "total_flags": 0,
+    "total_hard_flags": 0,
+    "total_soft_flags": 0,
+    "avg_risk_score": 0.0,
+    "last_flag_type": null,
+    "last_flag_score": null,
+    "countries_flagged": [],
+    "mccs_flagged": []
+  },
+  "user_042": {
+    "user_id": "user_042",
+    "risk_tier": "normal",
+    "total_flags": 0,
+    "total_hard_flags": 0,
+    "total_soft_flags": 0,
+    "avg_risk_score": 0.0,
+    "last_flag_type": null,
+    "last_flag_score": null,
+    "countries_flagged": [],
+    "mccs_flagged": []
+  },
+  "user_088": {
+    "user_id": "user_088",
+    "risk_tier": "normal",
+    "total_flags": 0,
+    "total_hard_flags": 0,
+    "total_soft_flags": 0,
+    "avg_risk_score": 0.0,
+    "last_flag_type": null,
+    "last_flag_score": null,
+    "countries_flagged": [],
+    "mccs_flagged": []
+  },
+  "user_031": {
+    "user_id": "user_031",
+    "risk_tier": "normal",
+    "total_flags": 1,
+    "total_hard_flags": 0,
+    "total_soft_flags": 1,
+    "avg_risk_score": 48.0,
+    "last_flag_type": "soft",
+    "last_flag_score": 48,
+    "countries_flagged": [
+      "RU"
+    ],
+    "mccs_flagged": [
+      "5732"
+    ]
+  },
+  "user_055": {
+    "user_id": "user_055",
+    "risk_tier": "normal",
+    "total_flags": 0,
+    "total_hard_flags": 0,
+    "total_soft_flags": 0,
+    "avg_risk_score": 0.0,
+    "last_flag_type": null,
+    "last_flag_score": null,
+    "countries_flagged": [],
+    "mccs_flagged": []
+  },
+  "user_019": {
+    "user_id": "user_019",
+    "risk_tier": "elevated",
+    "total_flags": 2,
+    "total_hard_flags": 0,
+    "total_soft_flags": 2,
+    "avg_risk_score": 56.0,
+    "last_flag_type": "soft",
+    "last_flag_score": 58,
+    "countries_flagged": [],
+    "mccs_flagged": [
+      "7995"
+    ]
+  },
+  "user_063": {
+    "user_id": "user_063",
+    "risk_tier": "normal",
+    "total_flags": 0,
+    "total_hard_flags": 0,
+    "total_soft_flags": 0,
+    "avg_risk_score": 0.0,
+    "last_flag_type": null,
+    "last_flag_score": null,
+    "countries_flagged": [],
+    "mccs_flagged": [
+      "6051",
+      "5411"
+    ]
+  },
+  "user_009": {
+    "user_id": "user_009",
+    "risk_tier": "normal",
+    "total_flags": 0,
+    "total_hard_flags": 0,
+    "total_soft_flags": 0,
+    "avg_risk_score": 0.0,
+    "last_flag_type": null,
+    "last_flag_score": null,
+    "countries_flagged": [],
+    "mccs_flagged": []
+  },
+  "user_073": {
+    "user_id": "user_073",
+    "risk_tier": "normal",
+    "total_flags": 0,
+    "total_hard_flags": 0,
+    "total_soft_flags": 0,
+    "avg_risk_score": 0.0,
+    "last_flag_type": null,
+    "last_flag_score": null,
+    "countries_flagged": [],
+    "mccs_flagged": []
+  },
+  "user_101": {
+    "user_id": "user_101",
+    "risk_tier": "normal",
+    "total_flags": 0,
+    "total_hard_flags": 0,
+    "total_soft_flags": 0,
+    "avg_risk_score": 0.0,
+    "last_flag_type": null,
+    "last_flag_score": null,
+    "countries_flagged": [],
+    "mccs_flagged": []
+  },
+  "user_200": {
+    "user_id": "user_200",
+    "risk_tier": "normal",
+    "total_flags": 0,
+    "total_hard_flags": 0,
+    "total_soft_flags": 0,
+    "avg_risk_score": 0.0,
+    "last_flag_type": null,
+    "last_flag_score": null,
+    "countries_flagged": [],
+    "mccs_flagged": []
+  }
+}
